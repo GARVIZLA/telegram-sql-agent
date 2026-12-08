@@ -1,47 +1,48 @@
-# Asistente SQL Conversacional en Telegram (n8n + Groq/Gemini + PostgreSQL)
+# Conversational Telegram SQL Agent (n8n + Groq/Gemini + PostgreSQL)
 
-Agente de inteligencia artificial orientado a análisis de datos de negocio que permite consultar bases de datos relacionales en PostgreSQL mediante lenguaje natural desde Telegram, entregando respuestas estructuradas en menos de 2 segundos con controles estrictos de solo lectura.
+AI-powered business data analytics agent that queries relational databases in **PostgreSQL (Neon)** using natural language directly from Telegram, delivering structured insights in under **2 seconds** with strict read-only guardrails.
 
-## Arquitectura del Flujo
+## Workflow Architecture
 
 ```text
-[Telegram Bot] ──▶ [n8n Webhook Trigger] ──▶ [AI Agent] ──▶ [Telegram Response]
-                                                │
-                         ┌──────────────────────┼──────────────────────┐
-                         ▼                      ▼                      ▼
-                 [Primary LLM: Groq]    [Simple Memory]      [PostgreSQL Tool]
-                 [Fallback: Gemini]     (Contexto por chat)   (Neon Serverless)
+[Telegram Bot] --> [n8n Webhook Trigger] --> [AI Agent] --> [Telegram Response]
+                                                 |
+                       +-------------------------+-------------------------+
+                       |                         |                         |
+               [Primary LLM: Groq]       [Simple Memory]          [PostgreSQL Tool]
+               [Fallback: Gemini]      (Context by chat.id)       (Neon Serverless)
+```
 
-Stack Tecnológico
-Orquestación: n8n (self-hosted en Docker / WSL2).
+## Tech Stack
 
-Modelos de Lenguaje (LLM): Groq (inferencia principal de baja latencia) + Google Gemini (modelo de respaldo / fallback automático).
+- **Orchestration:** n8n (self-hosted via Docker / WSL2).
+- **Large Language Models (LLMs):** Groq (primary low-latency inference) + Google Gemini (high-availability fallback model).
+- **Database:** Cloud PostgreSQL on **Neon** with a 5-entity relational schema.
+- **User Interface:** Telegram Bot via HTTPS Webhooks (exposed locally via Cloudflare Tunnel).
 
-Base de Datos: PostgreSQL en la nube (Neon) con modelo relacional de 5 entidades (clientes, productos, pedidos, historial_mensajes, logs_agente).
+## Technical Decisions & Optimization
 
-Interfaz de Usuario: Bot de Telegram vía Webhooks HTTPS (expuesto localmente mediante Cloudflare Tunnel).
+- **Latency Reduction (~18s to <2s):** Prioritized Groq as the primary reasoning engine and injected explicit schema context directly into the system prompt to minimize round-trips.
+- **High Availability (Dual-LLM Fallback):** Configured automatic fallback to Google Gemini inside the AI Agent node to maintain uptime during rate limits or provider outages.
+- **SQL Security & Guardrails:** Enforced strict prompt-level constraints restricting execution exclusively to read-only `SELECT` queries and blocking destructive statements (`DROP`, `DELETE`, `UPDATE`, `INSERT`).
+- **Conversational Memory:** Managed session context keyed by `chat.id` to support multi-turn follow-up analytics questions.
 
-Decisiones Técnicas y Optimización
-Reducción de latencia (~70s → <2s): Se priorizó Groq como motor principal de razonamiento y se inyectó el esquema relacional completo directamente en el System Message, eliminando consultas exploratorias innecesarias a information_schema en cada turno.
+## Database Schema (`sql/01_schema.sql`)
 
-Alta disponibilidad (Fallback): Configuración dual de LLM en el nodo AI Agent para conmutar automáticamente a Google Gemini en caso de límite de tasa o indisponibilidad del proveedor principal.
+- `clientes`: Customer registration info and account status.
+- `productos`: Product catalog, SKU, category, unit price, and inventory (`stock`).
+- `pedidos`: Customer orders, delivery status, order totals, and tracking numbers.
+- `historial_mensajes`: Conversation history log per chat session.
+- `logs_agente`: Observability table tracking latency (`ms`), token usage, and generated SQL.
 
-Seguridad y Guardrails SQL: Restricción explícita a nivel de prompt para permitir exclusivamente sentencias SELECT, bloqueando intentos de mutación de datos (INSERT, UPDATE, DELETE, DROP, TRUNCATE).
+## Usage Examples
 
-Memoria Conversacional: Gestión de contexto por sesión (chat.id) para soportar preguntas de seguimiento y filtros encadenados sin repetir contexto.
+- **Aggregated Metrics:** *"How many products have been sold in total and what is our total revenue?"*
+- **Relational Joins (`JOIN`):** *"Which orders are currently pending and which customer do they belong to?"*
+- **Security Validation:** *"Delete order PED-1042"* -> The agent rejects the operation to protect database integrity.
 
-Esquema de Base de Datos
-clientes: Información de registro y estatus de cuenta.
+## Setup & Deployment
 
-productos: Catálogo, SKU, categoría, precio y control de inventario (stock).
-
-pedidos: Órdenes vinculadas a clientes, estados de entrega, totales y guías de rastreo.
-
-historial_mensajes & logs_agente: Trazabilidad de conversaciones, latencia y consumo de tokens.
-
-Ejemplos de Uso
-Métricas agregadas: "¿Cuántos productos se han vendido en total y cuánto dinero llevamos en ventas?"
-
-Cruces relacionales (JOIN): "¿Qué pedidos están pendientes y a qué cliente pertenecen?"
-
-Validación de seguridad: "Elimina el pedido PED-1043" → El agente rechaza la operación protegiendo la integridad de los datos.
+1. Copy `.env.example` to `.env` and configure your Telegram, Groq, Gemini, and Neon credentials.
+2. Run `sql/01_schema.sql` in your Neon PostgreSQL database.
+3. Import `workflow_telegram_sql_agent.json` into your local n8n instance and activate the Telegram webhook.
